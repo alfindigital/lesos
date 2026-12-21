@@ -1,0 +1,13 @@
+initialize:
+  - run: npm install
+knowledge:
+  - name: lint
+    contents: npm run lint  # next lint
+  - name: test
+    contents: npm test  # tsx src/lib/test-runner.ts
+  - name: build
+    contents: npm run build
+  - name: startup
+    contents: npm run dev  # Next.js dev server
+  - name: database
+    contents: Drizzle ORM + libsql — npm run db:push applies schema; see .env.example if present

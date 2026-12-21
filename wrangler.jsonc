@@ -1,0 +1,25 @@
+// Demo publik les-os di Cloudflare Workers (OpenNext).
+// Isi account_id dan database_id dengan milikmu sendiri (buat D1: npx wrangler d1 create les-os-demo).
+// Deploy: npm run deploy.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "les-os-demo",
+  "account_id": "GANTI_DENGAN_ACCOUNT_ID_CLOUDFLARE_KAMU",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "les-os-demo",
+      "database_id": "GANTI_DENGAN_ID_DATABASE_D1_KAMU",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  "observability": { "enabled": true }
+}
