@@ -15,4 +15,6 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm ci
+      - run: mkdir -p data
+      - run: npm run db:push
       - run: npm test
