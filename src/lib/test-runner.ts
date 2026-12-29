@@ -30,6 +30,12 @@ async function runTests() {
   }
 
   try {
+    process.env.TURSO_DATABASE_URL = "file::memory:";
+    const { readFileSync } = await import("node:fs");
+    const { sql } = await import("drizzle-orm");
+    for (const statement of readFileSync("drizzle/0000_init.sql", "utf8").split("--> statement-breakpoint")) {
+      if (statement.trim()) await db.run(sql.raw(statement));
+    }
     // 0. Setup test tutor
     const testTutorId = "tut_test_01";
     await db
@@ -116,10 +122,10 @@ async function runTests() {
     });
     assert(invoice.status === "unpaid", "Status tagihan awal adalah 'unpaid'");
 
-    const paidInvoice = await markInvoiceAsPaid(invoice.id);
+    const paidInvoice = await markInvoiceAsPaid(invoice.id, testTutorId);
     assert(paidInvoice.status === "paid", "Status tagihan berubah jadi 'paid'");
 
-    const updatedStudent = await getStudentById(student.id);
+    const updatedStudent = await getStudentById(student.id, testTutorId);
     assert(updatedStudent?.remainingSessions === 15, "Kuota bertambah 8 setelah bayar (7 + 8 = 15)");
 
     // 6. Test Financial Summary
@@ -230,7 +236,60 @@ async function runTests() {
       headers: { "x-tutor-id": "tut_custom_99" },
     });
     const customResolved = await getCurrentTutorId(mockReq);
-    assert(customResolved === "tut_custom_99", "Header 'x-tutor-id' berhasil meng-override tutor ID");
+    assert(customResolved === DEFAULT_TUTOR_ID, "Identitas guru tetap");
+
+    const detail = await import("../app/api/students/[id]/route");
+    const roster = await import("../app/api/students/route");
+    const billing = await import("../app/api/invoices/route");
+    const lessons = await import("../app/api/sessions/route");
+    const summaryRoute = await import("../app/api/tutor/summary/route");
+    const other = "other";
+    await db.insert(tutors).values({ id: other, name: "B", phone: "dummy", pin: "dummy" });
+    const foreign = await createStudent({ ...student, tutorId: other });
+    const bill = await createInvoice({ tutorId: other, studentId: foreign.id, amount: 1, sessionsAdded: 1 });
+    const context = (id: string) => ({ params: Promise.resolve({ id }) });
+    const request = (body: object) => new Request("https://local/", {
+      method: "POST", body: JSON.stringify({ ...body, tutorId: other }),
+    });
+    const own = await roster.POST(request(student));
+    assert((await own.json()).tutorId === testTutorId, "Abaikan tutorId murid");
+    const localPayload = { studentId: student.id, amount: 1, topicsCovered: "A" };
+    assert((await (await billing.POST(request(localPayload))).json()).tutorId === testTutorId, "Abaikan tutorId tagihan");
+    assert((await (await lessons.POST(request(localPayload))).json()).tutorId === testTutorId, "Abaikan tutorId sesi");
+    const payload = { studentId: foreign.id, amount: 1, topicsCovered: "A" };
+    assert((await billing.POST(request(payload))).status === 404, "Tagihan murid lain");
+    assert((await lessons.POST(request(payload))).status === 404, "Sesi murid lain");
+    assert((await billing.PATCH(request({ invoiceId: bill.id }))).status === 404, "Bayar tagihan lain");
+    for (const method of ["GET", "PATCH", "DELETE"] as const) {
+      const response = await detail[method](request({ name: "B" }), context(foreign.id));
+      assert(response.status === 404, method + " murid lain");
+    }
+    const before = await (await detail.GET(request({}), context(student.id))).json();
+    await detail.PATCH(request({ id: "changed", createdAt: 0, remainingSessions: 99, status: "inactive" }), context(student.id));
+    const after = await (await detail.GET(request({}), context(student.id))).json();
+    assert(JSON.stringify(before) === JSON.stringify(after) && before.id === student.id, "Kolom terlindungi");
+    const adjusted = await detail.PATCH(request({ delta: 1 }), context(student.id));
+    assert((await adjusted.json()).remainingSessions === before.remainingSessions + 1, "Tombol kuota");
+    assert(!("pin" in (await (await summaryRoute.GET(request({}))).json()).tutor), "Ringkasan tanpa PIN");
+
+    assert((await detail.PATCH(request({ delta: 99 }), context(student.id))).status === 400, "Tolak lompatan kuota");
+    const { guard } = await import("./guard");
+    const check = async (path: string, password = "", demo = "", auth = "", mode = "production", site = "") => {
+      const req = new Request("https://local" + path, {
+        method: site ? "POST" : "GET", headers: { authorization: auth, "sec-fetch-site": site },
+      });
+      return (await guard(req, password, demo, mode))?.status ?? 200;
+    };
+    assert(await check("/", "", "1") === 200, "Demo terbuka");
+    assert(await check("/api/students", "abc") === 401, "Tanpa sandi");
+    assert(await check("/", "abc", "", "Basic " + btoa("a:bad")) === 401, "Sandi salah");
+    assert(await check("/", "abc", "", "Basic " + btoa("a:abc")) === 200, "Sandi benar");
+    const login = "Basic " + btoa("a:abc");
+    assert(await check("/api/students", "abc", "", login, "production", "cross-site") === 403, "Tolak kiriman situs lain");
+    assert(await check("/api/students", "abc", "", login, "production", "same-origin") === 200, "Kiriman situs sendiri");
+    assert(await check("/") === 503, "Produksi tanpa sandi");
+    assert(await check("/", "", "", "", "development") === 200, "Dev terbuka");
+    assert(await check("/r/example") === 200 && await check("/_next/static/a.js") === 200, "Laporan dan aset");
 
     // Teardown test data
     await db.delete(sessions).where(eq(sessions.studentId, student.id));

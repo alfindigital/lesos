@@ -1,6 +1,7 @@
+import { getStudentById } from "../students/student.service";
 import { db } from "@/lib/db";
 import { invoices, students, sessions, tutors } from "../db/schema";
-import { eq, desc } from "drizzle-orm";
+import { and, eq, desc } from "drizzle-orm";
 import { nanoid } from "nanoid";
 
 export interface CreateInvoiceInput {
@@ -11,6 +12,7 @@ export interface CreateInvoiceInput {
 }
 
 export async function createInvoice(input: CreateInvoiceInput) {
+  if (!await getStudentById(input.studentId, input.tutorId)) throw new Error("Student not found");
   const invoiceId = `inv_${nanoid(10)}`;
 
   const newInvoice = {
@@ -26,11 +28,11 @@ export async function createInvoice(input: CreateInvoiceInput) {
   return newInvoice;
 }
 
-export async function markInvoiceAsPaid(invoiceId: string) {
+export async function markInvoiceAsPaid(invoiceId: string, tutorId: string) {
   const existing = await db
     .select()
     .from(invoices)
-    .where(eq(invoices.id, invoiceId))
+    .where(and(eq(invoices.id, invoiceId), eq(invoices.tutorId, tutorId)))
     .limit(1);
 
   if (!existing || existing.length === 0) {
@@ -38,6 +40,8 @@ export async function markInvoiceAsPaid(invoiceId: string) {
   }
 
   const invoice = existing[0];
+  const student = await getStudentById(invoice.studentId, tutorId);
+  if (!student) throw new Error("Invoice not found");
   if (invoice.status === "paid") {
     return invoice; // Sudah lunas
   }
@@ -50,22 +54,12 @@ export async function markInvoiceAsPaid(invoiceId: string) {
       status: "paid",
       paidAt: now,
     })
-    .where(eq(invoices.id, invoiceId));
+    .where(and(eq(invoices.id, invoiceId), eq(invoices.tutorId, tutorId)));
 
   // 2. Tambahkan kuota sesi murid
-  const student = await db
-    .select()
-    .from(students)
-    .where(eq(students.id, invoice.studentId))
-    .limit(1);
-
-  if (student && student.length > 0) {
-    const updatedQuota = student[0].remainingSessions + invoice.sessionsAdded;
-    await db
-      .update(students)
-      .set({ remainingSessions: updatedQuota })
-      .where(eq(students.id, invoice.studentId));
-  }
+  await db.update(students)
+    .set({ remainingSessions: student.remainingSessions + invoice.sessionsAdded })
+    .where(and(eq(students.id, invoice.studentId), eq(students.tutorId, tutorId)));
 
   return { ...invoice, status: "paid", paidAt: now };
 }
@@ -85,7 +79,7 @@ export async function getInvoicesByTutor(tutorId: string) {
       parentPhone: students.parentPhone,
     })
     .from(invoices)
-    .innerJoin(students, eq(invoices.studentId, students.id))
+    .innerJoin(students, and(eq(invoices.studentId, students.id), eq(students.tutorId, tutorId)))
     .where(eq(invoices.tutorId, tutorId))
     .orderBy(desc(invoices.createdAt));
 }

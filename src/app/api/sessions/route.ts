@@ -26,13 +26,13 @@ export async function POST(req: Request) {
     const tutorRecord = await db
       .select({ name: tutors.name })
       .from(tutors)
-      .where(eq(tutors.id, body.tutorId || tutorId))
+      .where(eq(tutors.id, tutorId))
       .limit(1);
     const tutorName = tutorRecord[0]?.name || "Kak Guru";
 
     const result = await logSession({
       studentId: body.studentId,
-      tutorId: body.tutorId || tutorId,
+      tutorId,
       sessionDate: body.sessionDate || new Date().toISOString().split("T")[0],
       topicsCovered: body.topicsCovered,
       understandingLevel: body.understandingLevel || "good",
@@ -57,6 +57,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ...result, reportUrl, waLink }, { status: 201 });
   } catch (error) {
-    return NextResponse.json({ error: String(error) }, { status: 400 });
+    const missing = error instanceof Error && ["Student not found", "Invoice not found"].includes(error.message);
+    return NextResponse.json({ error: String(error) }, { status: missing ? 404 : 400 });
   }
 }

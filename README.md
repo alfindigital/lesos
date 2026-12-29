@@ -52,12 +52,18 @@ Isi `account_id` dan `database_id` di `wrangler.jsonc` dengan milikmu, lalu:
 npx wrangler d1 create les-os-demo
 npm run cf:migrate
 npm run deploy
+npx wrangler secret put LES_OS_PASSWORD
 ```
+
+Aplikasi menjawab 503 sampai `LES_OS_PASSWORD` diisi. Sesudah itu browser meminta sandi. Nama pengguna boleh apa saja.
+Tautan e-raport `/r/[token]` tetap bisa dibuka orang tua tanpa sandi. `npm run dev` di komputer sendiri juga tanpa sandi.
+
+Untuk demo terbuka, tambahkan `"vars": { "LES_OS_DEMO": "1" }` di `wrangler.jsonc`. Semua pengunjung lalu bisa mengubah datanya, jadi isi data contoh saja.
 
 ## Keterbatasan
 
-- Belum ada login per guru. Identitas guru dibaca dari header `x-tutor-id`, cookie `tutor_id`, atau bawaan `tut_test_01`, sehingga bisa dipalsukan. Jangan dipakai untuk data asli di internet publik sebelum login ditambahkan.
-- Satu database dipakai bersama. Belum ada pemisahan data antar pelanggan yang aman.
+- Satu pemasangan untuk satu guru, dengan satu sandi. Belum ada akun terpisah per guru.
+- Untuk beberapa guru, pasang aplikasi dan database sendiri-sendiri.
 - Di Cloudflare Workers, foto disimpan di tabel D1 dengan batas 1,5 MB per foto.
 - Pengiriman WhatsApp hanya membuka link `wa.me`. Tidak ada pengiriman otomatis lewat API WhatsApp.
 - Nomor telepon, nama, dan rekening di data contoh adalah data karangan.

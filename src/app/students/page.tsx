@@ -111,15 +111,15 @@ export default function StudentsPage() {
     const student = students.find((s) => s.id === studentId);
     if (!student) return;
 
-    const newRemaining = Math.max(0, student.remainingSessions + delta);
     try {
       const res = await fetch(`/api/students/${studentId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ remainingSessions: newRemaining }),
+        body: JSON.stringify({ delta }),
       });
 
       if (res.ok) {
+        const newRemaining = (await res.json()).remainingSessions;
         setStudents((prev) =>
           prev.map((s) =>
             s.id === studentId ? { ...s, remainingSessions: newRemaining } : s

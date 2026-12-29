@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     const tutorId = await getCurrentTutorId(req);
     const body = await req.json();
     const newStudent = await createStudent({
-      tutorId: body.tutorId || tutorId,
+      tutorId,
       name: body.name,
       grade: body.grade || "Umum",
       subject: body.subject,

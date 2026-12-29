@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { students, tutors } from "../db/schema";
-import { eq, desc } from "drizzle-orm";
+import { and, eq, desc, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 
 export interface CreateStudentInput {
@@ -22,8 +22,8 @@ export async function getStudentsByTutorId(tutorId: string) {
     .orderBy(desc(students.createdAt));
 }
 
-export async function getStudentById(id: string) {
-  const result = await db.select().from(students).where(eq(students.id, id)).limit(1);
+export async function getStudentById(id: string, tutorId: string) {
+  const result = await db.select().from(students).where(ownedStudent(id, tutorId)).limit(1);
   return result[0] || null;
 }
 
@@ -47,29 +47,23 @@ export async function createStudent(input: CreateStudentInput) {
   return newStudent;
 }
 
-export async function updateStudentRemainingQuota(studentId: string, delta: number) {
-  const student = await getStudentById(studentId);
-  if (!student) throw new Error("Student not found");
-
-  const newQuota = Math.max(0, student.remainingSessions + delta);
-  await db
-    .update(students)
-    .set({ remainingSessions: newQuota })
-    .where(eq(students.id, studentId));
-
-  return newQuota;
+function ownedStudent(id: string, tutorId: string) {
+  return and(eq(students.id, id), eq(students.tutorId, tutorId));
 }
 
-export async function updateStudent(
-  id: string,
-  data: Partial<CreateStudentInput> & { status?: string; remainingSessions?: number }
-) {
-  await db.update(students).set(data).where(eq(students.id, id));
-  return await getStudentById(id);
+// Formulir hanya menyediakan tombol kuota +1 dan -1.
+export async function updateStudent(id: string, tutorId: string, delta: unknown) {
+  if (delta !== 1 && delta !== -1) {
+    if (!await getStudentById(id, tutorId)) return null;
+    throw new Error("Perubahan kuota tidak valid.");
+  }
+  const [updated] = await db.update(students)
+    .set({ remainingSessions: sql`max(0, ${students.remainingSessions} + ${delta})` })
+    .where(ownedStudent(id, tutorId)).returning();
+  return updated;
 }
 
-export async function deleteStudent(id: string) {
-  await db.delete(students).where(eq(students.id, id));
-  return { success: true };
+export async function deleteStudent(id: string, tutorId: string) {
+  const [deleted] = await db.delete(students).where(ownedStudent(id, tutorId)).returning({ id: students.id });
+  return deleted;
 }
-

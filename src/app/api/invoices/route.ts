@@ -56,14 +56,15 @@ export async function POST(req: Request) {
     const tutorId = await getCurrentTutorId(req);
     const body = await req.json();
     const invoice = await createInvoice({
-      tutorId: body.tutorId || tutorId,
+      tutorId,
       studentId: body.studentId,
       amount: Number(body.amount),
       sessionsAdded: Number(body.sessionsAdded) || 8,
     });
     return NextResponse.json(invoice, { status: 201 });
   } catch (error) {
-    return NextResponse.json({ error: String(error) }, { status: 400 });
+    const missing = error instanceof Error && ["Student not found", "Invoice not found"].includes(error.message);
+    return NextResponse.json({ error: String(error) }, { status: missing ? 404 : 400 });
   }
 }
 
@@ -75,9 +76,10 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: "Missing invoiceId" }, { status: 400 });
     }
 
-    const updated = await markInvoiceAsPaid(invoiceId);
+    const updated = await markInvoiceAsPaid(invoiceId, await getCurrentTutorId(req));
     return NextResponse.json(updated);
   } catch (error) {
-    return NextResponse.json({ error: String(error) }, { status: 400 });
+    const missing = error instanceof Error && ["Student not found", "Invoice not found"].includes(error.message);
+    return NextResponse.json({ error: String(error) }, { status: missing ? 404 : 400 });
   }
 }

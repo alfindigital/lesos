@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { sessions, students, tutors } from "../db/schema";
-import { eq, desc } from "drizzle-orm";
+import { and, eq, desc } from "drizzle-orm";
 import { nanoid } from "nanoid";
 
 export interface LogSessionInput {
@@ -20,7 +20,7 @@ export async function logSession(input: LogSessionInput) {
   const student = await db
     .select()
     .from(students)
-    .where(eq(students.id, input.studentId))
+    .where(and(eq(students.id, input.studentId), eq(students.tutorId, input.tutorId)))
     .limit(1);
 
   if (!student || student.length === 0) {
@@ -49,7 +49,7 @@ export async function logSession(input: LogSessionInput) {
   await db
     .update(students)
     .set({ remainingSessions: newQuota })
-    .where(eq(students.id, input.studentId));
+    .where(and(eq(students.id, input.studentId), eq(students.tutorId, input.tutorId)));
 
   return {
     ...newSession,
@@ -81,7 +81,7 @@ export async function getSessionByToken(token: string) {
       bankInfo: tutors.bankInfo,
     })
     .from(sessions)
-    .innerJoin(students, eq(sessions.studentId, students.id))
+    .innerJoin(students, and(eq(sessions.studentId, students.id), eq(students.tutorId, sessions.tutorId)))
     .innerJoin(tutors, eq(sessions.tutorId, tutors.id))
     .where(eq(sessions.shareToken, token))
     .limit(1);
@@ -104,7 +104,7 @@ export async function getSessionsByTutor(tutorId: string) {
       createdAt: sessions.createdAt,
     })
     .from(sessions)
-    .innerJoin(students, eq(sessions.studentId, students.id))
+    .innerJoin(students, and(eq(sessions.studentId, students.id), eq(students.tutorId, sessions.tutorId)))
     .where(eq(sessions.tutorId, tutorId))
     .orderBy(desc(sessions.createdAt));
 }

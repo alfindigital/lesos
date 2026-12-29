@@ -15,7 +15,7 @@ export async function GET(req: Request) {
       getTutorFinancialSummary(tutorId),
       getStudentsByTutorId(tutorId),
       getSessionsByTutor(tutorId),
-      db.select().from(tutors).where(eq(tutors.id, tutorId)).limit(1),
+      db.select({ id: tutors.id, name: tutors.name, phone: tutors.phone, bankInfo: tutors.bankInfo, createdAt: tutors.createdAt }).from(tutors).where(eq(tutors.id, tutorId)).limit(1),
     ]);
 
     const tutor = tutorRecord[0] || {
