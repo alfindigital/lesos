@@ -141,23 +141,71 @@ async function runTests() {
     const { POST: uploadRoute } = await import("@/app/api/upload/route");
     const { GET: fileRoute } = await import("@/app/api/files/[name]/route");
     const { uploads } = await import("@/modules/db/schema");
-    const sendFile = (type: string) => {
+    // Foto sah 1x1 piksel.
+    const photos: Record<string, Buffer> = {
+      jpg: Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDACgcHiMeGSgjISMtKygwPGRBPDc3PHtYXUlkkYCZlo+AjIqgtObDoKrarYqMyP/L2u71////m8H////6/+b9//j/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAABf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AFf/Z", "base64"),
+      png: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4IScHAAK2AQU0pnWqAAAAAElFTkSuQmCC", "base64"),
+      webp: Buffer.from("UklGRjoAAABXRUJQVlA4IC4AAACwAQCdASoBAAEAAUAmJaACdLoABDAAAP7x3I/4DdfFtMv/vYL/3YL/3YL/WwAA", "base64"),
+    };
+    const html = Buffer.from("<!doctype html><b>uji</b><script>1</script>");
+    const sendFile = (type: string, content: Buffer) => {
       const form = new FormData();
-      form.append("file", new Blob(["<b>uji</b>"], { type }), "uji");
+      form.append("file", new Blob([new Uint8Array(content)], { type }), "uji");
       return uploadRoute(new Request("http://localhost/api/upload", { method: "POST", body: form }));
     };
+    const removeLocal = async (saved: { storageProvider?: string; fileName?: string }) => {
+      if (saved.storageProvider !== "local") return;
+      const { unlink } = await import("fs/promises");
+      await unlink(`public/uploads/${saved.fileName}`);
+    };
+    const expectStatus = async (type: string, content: Buffer, status: number, message: string) => {
+      const res = await sendFile(type, content);
+      await removeLocal(await res.json());
+      assert(res.status === status, `${message} (${res.status})`);
+    };
     for (const type of ["text/html", "image/svg+xml", "text/html;image/png", ""]) {
-      assert((await sendFile(type)).status === 415, `Unggahan bertipe '${type}' ditolak`);
+      await expectStatus(type, photos.png, 415, `Unggahan bertipe '${type}' ditolak`);
     }
     for (const [type, ext] of [["image/webp", "webp"], ["image/jpeg", "jpg"], ["image/png", "png"]]) {
-      const res = await sendFile(type);
+      const res = await sendFile(type, photos[ext]);
       const saved = await res.json();
       assert(res.status === 201 && saved.fileName.endsWith(`.${ext}`), `Foto ${type} tetap diterima`);
-      if (saved.storageProvider === "local") {
-        const { unlink } = await import("fs/promises");
-        await unlink(`public/uploads/${saved.fileName}`);
-      }
+      await removeLocal(saved);
+      await expectStatus(type, html, 415, `HTML berlabel ${type} ditolak`);
+      await expectStatus(type, Buffer.alloc(0), 400, `Berkas kosong berlabel ${type} ditolak`);
+      await expectStatus(type, photos[ext === "png" ? "jpg" : "png"], 415, `Isi yang tidak cocok dengan label ${type} ditolak`);
     }
+    await expectStatus("image/jpeg", Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), html]), 415, "HTML berawalan tanda JPG ditolak");
+    await expectStatus("image/webp", Buffer.from("RIFF<b>1WEBP<script>1</script>"), 415, "HTML berawalan tanda WebP ditolak");
+    await expectStatus("image/png", Buffer.concat([photos.png, Buffer.alloc(1_500_000 - photos.png.length)]), 201, "Foto tepat 1.500.000 bita diterima");
+    await expectStatus("image/png", Buffer.concat([photos.png, Buffer.alloc(1_500_001 - photos.png.length)]), 413, "Foto 1.500.001 bita ditolak");
+
+    // Isi kebesaran harus ditolak sebelum dibaca penuh, dengan atau tanpa Content-Length.
+    const sendLarge = async (headers: Record<string, string>) => {
+      const chunk = new Uint8Array(64 * 1024);
+      let sent = 0;
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (sent >= 8_000_000) return controller.close();
+          sent += chunk.length;
+          controller.enqueue(chunk);
+        },
+      });
+      const res = await uploadRoute(
+        new Request("http://localhost/api/upload", {
+          method: "POST",
+          headers: { "content-type": "multipart/form-data; boundary=uji", ...headers },
+          body,
+          duplex: "half",
+        } as RequestInit)
+      );
+      return { status: res.status, sent };
+    };
+    const declared = await sendLarge({ "content-length": "8000000" });
+    assert(declared.status === 413 && declared.sent <= 64 * 1024, `Content-Length kebesaran ditolak tanpa membaca isi (${declared.status}, ${declared.sent} bita)`);
+    const undeclared = await sendLarge({});
+    assert(undeclared.status === 413 && undeclared.sent < 2_000_000, `Isi kebesaran tanpa Content-Length dihentikan di tengah (${undeclared.status}, ${undeclared.sent} bita)`);
+
     const oldName = "img_ujiLamaHtml1.jpg";
     await db.delete(uploads).where(eq(uploads.name, oldName));
     await db.insert(uploads).values({ name: oldName, contentType: "text/html", data: Buffer.from("<b>uji</b>") });

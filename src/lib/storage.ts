@@ -3,10 +3,8 @@ import path from "path";
 import crypto from "crypto";
 import { cloudflareEnv } from "./cf";
 import { db } from "./db";
+import { MAX_UPLOAD_BYTES } from "./upload-guard";
 import { uploads } from "@/modules/db/schema";
-
-// Batas aman satu baris D1 (maks 2 MB per baris).
-const MAX_D1_UPLOAD_BYTES = 1_500_000;
 
 export interface UploadResult {
   url: string;
@@ -116,7 +114,7 @@ export async function uploadFile(
 ): Promise<UploadResult> {
   // Cloudflare Workers (demo): simpan ke tabel D1 `uploads`, disajikan lewat /api/files/[name]
   if (cloudflareEnv()) {
-    if (buffer.byteLength > MAX_D1_UPLOAD_BYTES) {
+    if (buffer.byteLength > MAX_UPLOAD_BYTES) {
       throw new Error("Foto terlalu besar (maks 1,5 MB)");
     }
     await db.insert(uploads).values({ name: fileName, contentType: mimeType, data: buffer });
