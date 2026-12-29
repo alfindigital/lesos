@@ -131,10 +131,13 @@ async function runTests() {
     // 6. Testing Storage Abstraction
     console.log("\n📦 Testing Storage Abstraction...");
     const { uploadFile } = await import("./storage");
+    const { readdir, unlink } = await import("fs/promises");
+    const filesBefore = (await readdir("public/uploads")).length;
     const dummyBuffer = Buffer.from("test-content-for-storage");
     const uploadRes = await uploadFile(dummyBuffer, "test-doc.txt", "text/plain");
     assert(!!uploadRes.url, "Upload file berhasil menghasilkan URL");
     assert(["local", "r2", "s3"].includes(uploadRes.storageProvider), "Provider storage valid (local/r2/s3)");
+    if (uploadRes.storageProvider === "local") await unlink("public/uploads/test-doc.txt");
 
     // Unggahan tanpa login: hanya foto, dan berkas tidak pernah tampil sebagai halaman web
     console.log("\n🛡️ Testing Upload Safety...");
@@ -153,9 +156,8 @@ async function runTests() {
       form.append("file", new Blob([new Uint8Array(content)], { type }), "uji");
       return uploadRoute(new Request("http://localhost/api/upload", { method: "POST", body: form }));
     };
-    const removeLocal = async (saved: { storageProvider?: string; fileName?: string }) => {
-      if (saved.storageProvider !== "local") return;
-      const { unlink } = await import("fs/promises");
+    const removeLocal = async (saved: { provider?: string; fileName?: string }) => {
+      if (saved.provider !== "local") return;
       await unlink(`public/uploads/${saved.fileName}`);
     };
     const expectStatus = async (type: string, content: Buffer, status: number, message: string) => {
@@ -205,6 +207,8 @@ async function runTests() {
     assert(declared.status === 413 && declared.sent <= 64 * 1024, `Content-Length kebesaran ditolak tanpa membaca isi (${declared.status}, ${declared.sent} bita)`);
     const undeclared = await sendLarge({});
     assert(undeclared.status === 413 && undeclared.sent < 2_000_000, `Isi kebesaran tanpa Content-Length dihentikan di tengah (${undeclared.status}, ${undeclared.sent} bita)`);
+
+    assert((await readdir("public/uploads")).length === filesBefore, "Tes tidak meninggalkan berkas unggahan");
 
     const oldName = "img_ujiLamaHtml1.jpg";
     await db.delete(uploads).where(eq(uploads.name, oldName));
