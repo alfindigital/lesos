@@ -136,6 +136,38 @@ async function runTests() {
     assert(!!uploadRes.url, "Upload file berhasil menghasilkan URL");
     assert(["local", "r2", "s3"].includes(uploadRes.storageProvider), "Provider storage valid (local/r2/s3)");
 
+    // Unggahan tanpa login: hanya foto, dan berkas tidak pernah tampil sebagai halaman web
+    console.log("\n🛡️ Testing Upload Safety...");
+    const { POST: uploadRoute } = await import("@/app/api/upload/route");
+    const { GET: fileRoute } = await import("@/app/api/files/[name]/route");
+    const { uploads } = await import("@/modules/db/schema");
+    const sendFile = (type: string) => {
+      const form = new FormData();
+      form.append("file", new Blob(["<b>uji</b>"], { type }), "uji");
+      return uploadRoute(new Request("http://localhost/api/upload", { method: "POST", body: form }));
+    };
+    for (const type of ["text/html", "image/svg+xml", "text/html;image/png", ""]) {
+      assert((await sendFile(type)).status === 415, `Unggahan bertipe '${type}' ditolak`);
+    }
+    for (const [type, ext] of [["image/webp", "webp"], ["image/jpeg", "jpg"], ["image/png", "png"]]) {
+      const res = await sendFile(type);
+      const saved = await res.json();
+      assert(res.status === 201 && saved.fileName.endsWith(`.${ext}`), `Foto ${type} tetap diterima`);
+      if (saved.storageProvider === "local") {
+        const { unlink } = await import("fs/promises");
+        await unlink(`public/uploads/${saved.fileName}`);
+      }
+    }
+    const oldName = "img_ujiLamaHtml1.jpg";
+    await db.delete(uploads).where(eq(uploads.name, oldName));
+    await db.insert(uploads).values({ name: oldName, contentType: "text/html", data: Buffer.from("<b>uji</b>") });
+    const served = await fileRoute(new Request(`http://localhost/api/files/${oldName}`), {
+      params: Promise.resolve({ name: oldName }),
+    });
+    await db.delete(uploads).where(eq(uploads.name, oldName));
+    assert(served.headers.get("content-type") === "image/jpeg", "Berkas lama bertipe HTML disajikan sebagai gambar");
+    assert(served.headers.get("x-content-type-options") === "nosniff", "Browser dilarang menebak tipe berkas");
+
     // 7. Testing Multi-Tenant Auth Context
     console.log("\n🔐 Testing Multi-Tenant Auth Session Resolver...");
     const { getCurrentTutorId, DEFAULT_TUTOR_ID } = await import("./auth");
